@@ -9,6 +9,7 @@ class AudioManager {
         this.sfxEnabled = true;
         this.musicEnabled = true;
         this.masterVolume = 0.75;
+        this.musicVolume = 0.35;
         this.musicGain = null;
         this.sfxGain = null;
         this.musicInterval = null;
@@ -988,7 +989,8 @@ class AudioManager {
 
     duckBgm(factor = 0.2) {
         if (!this.musicGain || !this.ctx) return;
-        const target = this.musicVolume * factor;
+        const baseVol = this.musicEnabled ? (this.musicVolume ?? 0.35) : 0;
+        const target = baseVol * factor;
         const t = this.ctx.currentTime;
         this.musicGain.gain.cancelScheduledValues(t);
         this.musicGain.gain.linearRampToValueAtTime(target, t + 0.3);

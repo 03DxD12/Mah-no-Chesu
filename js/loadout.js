@@ -661,6 +661,10 @@ class LoadoutManager {
         ];
     }
 
+    getRecentlyTested() {
+        return Array.isArray(this.recentlyTested) ? this.recentlyTested : [];
+    }
+
     addRecentlyTested(piece, element) {
         const ability = this.getAbilityDetails(piece, element);
         const entry = { piece, element, attack: ability.name, timestamp: Date.now() };

@@ -12,15 +12,15 @@ const TUTORIAL_LESSONS = [
         title: '1. The Chessboard',
         category: 'basics',
         description: 'Learn the 64 squares, files (a-h), and ranks (1-8).',
-        objective: 'Select the center square e4 to understand algebraic coordinates.',
-        fen: '8/8/8/8/8/8/8/8 w - - 0 1',
-        targetSquare: 28, // e4
+        objective: 'Move your White Pawn to the center square e4 to practice algebraic coordinates.',
+        fen: '4k3/8/8/8/8/8/4P3/4K3 w - - 0 1',
+        solution: ['e2e4'],
         hints: [
             'Look at the bottom file labels (a-h) and side rank numbers (1-8).',
             'Find file "e" (5th column) and rank 4 (4th row from White side).',
-            'Click on square e4.'
+            'Select the Pawn on e2 and move it to e4.'
         ],
-        type: 'select_square'
+        type: 'move'
     },
     {
         id: 'lesson_pawn',
@@ -251,12 +251,12 @@ const TUTORIAL_LESSONS = [
         title: '17. Element Reactions',
         category: 'elements',
         description: 'When an attacker clashes with a defending element, a cosmetic reaction erupts (e.g., Fire + Ice = Steam Burst).',
-        objective: 'Test elemental reactions in real matches or in the Element Laboratory sandbox.',
-        fen: '4k3/8/8/3b4/8/8/4N3/4K3 w - - 0 1',
+        objective: 'Capture the Black Bishop on d4 with your Knight to trigger an Elemental Reaction!',
+        fen: '4k3/8/8/8/3b4/8/4N3/4K3 w - - 0 1',
         solution: ['e2d4'],
         hints: [
             'Captures showcase real-time elemental clashes.',
-            'Capture the Bishop on d5 to trigger a reaction.',
+            'Capture the Bishop on d4 with your Knight on e2.',
             'Enjoy the elemental spectacle.'
         ],
         type: 'move'
@@ -747,6 +747,7 @@ class ProgressionManager {
             if (ach.id === 'castle_defense' && type === 'castle') updatedProgress = 1;
             if (ach.id === 'underpromotion' && type === 'underpromotion') updatedProgress = 1;
             if (ach.id === 'puzzle_initiate' && type === 'puzzle_solved') updatedProgress = Object.keys(this.state.solvedPuzzles).length;
+            if (ach.id === 'tactical_mind' && type === 'puzzle_solved') updatedProgress = Object.keys(this.state.solvedPuzzles).length;
             if (ach.id === 'pure_army_conquest' && type === 'pure_army') updatedProgress = 1;
             if (ach.id === 'master_of_elements' && type === 'concord_army') updatedProgress = 1;
             if (ach.id === 'academy_graduate' && type === 'lesson_completed') updatedProgress = this.state.completedLessons.length;
@@ -775,12 +776,18 @@ class ProgressionManager {
     // =========================================================================
     handleMatchCompleted({ winner, reason, gameMode, stats, whiteLoadout, blackLoadout }) {
         this.state.stats.gamesPlayed++;
-        const isWin = (winner === 'White' || winner === 'Black');
         const isDraw = (winner === 'Draw');
+        const playerColor = this.app?.playerColor || 'w';
+        const isResignation = Boolean(reason && reason.toLowerCase().includes('resign'));
+        const isPlayerWin = !isDraw && (
+            gameMode === 'pvc'
+                ? ((winner === 'White' && playerColor === 'w') || (winner === 'Black' && playerColor === 'b'))
+                : (!isResignation && (winner === 'White' || winner === 'Black'))
+        );
 
         if (isDraw) {
             this.state.stats.draws++;
-        } else if (winner === 'White') {
+        } else if (isPlayerWin) {
             this.state.stats.wins++;
         } else {
             this.state.stats.losses++;
@@ -793,12 +800,12 @@ class ProgressionManager {
 
         // Calculate XP (Spec 52)
         const matchXp = 20;
-        const resultBonus = isDraw ? 8 : (isWin ? 15 : 5);
+        const resultBonus = isDraw ? 8 : (isPlayerWin ? 15 : 5);
         const totalXp = matchXp + resultBonus;
         this.addPlayerXp(totalXp, `Completed Match (${winner})`);
 
         // Check Daily Challenges
-        if (isWin) this.updateChallengeProgress('wins', 1);
+        if (isPlayerWin) this.updateChallengeProgress('wins', 1);
 
         // Army Composition Achievements & Challenges
         if (whiteLoadout) {
@@ -833,7 +840,7 @@ class ProgressionManager {
             this.updateChallengeProgress('promotions', promosCount);
         }
 
-        if (isWin) this.checkAchievements('win');
+        if (isPlayerWin) this.checkAchievements('win');
         this.saveProgression();
     }
 

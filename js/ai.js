@@ -8,6 +8,8 @@ class ChessAI {
     constructor() {
         this.worker = null;
         this.currentRequestId = 0;
+        this._pendingResolve = null;
+        this._pendingTimeout = null;
         this.initWorker();
 
         // Piece Base Values (Centipawns)
@@ -101,6 +103,15 @@ class ChessAI {
      */
     cancelPendingSearch() {
         this.currentRequestId++;
+        if (this._pendingTimeout) {
+            clearTimeout(this._pendingTimeout);
+            this._pendingTimeout = null;
+        }
+        if (this._pendingResolve) {
+            const res = this._pendingResolve;
+            this._pendingResolve = null;
+            res(null);
+        }
         if (this.worker) {
             try {
                 this.worker.terminate();
@@ -124,41 +135,50 @@ class ChessAI {
         if (this.worker) {
             return new Promise((resolve) => {
                 let resolved = false;
+                const finish = (val) => {
+                    if (resolved) return;
+                    resolved = true;
+                    clearTimeout(timeout);
+                    if (this._pendingResolve === finish) {
+                        this._pendingResolve = null;
+                        this._pendingTimeout = null;
+                    }
+                    resolve(val);
+                };
+                this._pendingResolve = finish;
 
                 // Safety fallback timeout: 2.5s ceiling so UI never stalls
                 const timeout = setTimeout(() => {
                     if (!resolved && requestId === this.currentRequestId) {
-                        resolved = true;
                         console.warn('AI worker search timed out, resetting worker and using fast fallback');
                         if (this.worker) {
                             try { this.worker.terminate(); } catch { /* ignore */ }
                             this.worker = null;
                             this.initWorker();
                         }
-                        resolve(this.searchLocal(engineObj, 'easy'));
+                        finish(this.searchLocal(engineObj, 'easy'));
+                    } else {
+                        finish(null);
                     }
                 }, 2500);
+                this._pendingTimeout = timeout;
 
                 this.worker.onmessage = (e) => {
                     if (resolved) return;
                     if (e.data && e.data.requestId !== undefined && e.data.requestId !== requestId) {
                         return; // Discard stale request
                     }
-                    resolved = true;
-                    clearTimeout(timeout);
                     if (e.data && e.data.bestMove) {
-                        resolve(e.data.bestMove);
+                        finish(e.data.bestMove);
                     } else {
-                        resolve(this.searchLocal(engineObj, difficulty));
+                        finish(this.searchLocal(engineObj, difficulty));
                     }
                 };
 
                 this.worker.onerror = (err) => {
                     if (resolved) return;
-                    resolved = true;
-                    clearTimeout(timeout);
                     console.warn('AI worker error:', err);
-                    resolve(this.searchLocal(engineObj, difficulty));
+                    finish(this.searchLocal(engineObj, difficulty));
                 };
 
                 this.worker.postMessage({ fen, difficulty, personality, requestId });

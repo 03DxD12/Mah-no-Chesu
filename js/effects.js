@@ -289,6 +289,20 @@ class EffectsManager {
         });
     }
 
+    addMagicRing(x, y, maxRadius, color, decay = 0.026) {
+        this.activeMagicRings.push({
+            x,
+            y,
+            radius: 8,
+            maxRadius,
+            color,
+            rotation: 0,
+            vRot: 0.07,
+            alpha: 1,
+            decay: decay > 0 && decay < 1 ? decay : 0.026
+        });
+    }
+
     /**
      * 1. FIRE: Fire Nova / Blazing Comet / Volcanic Surge
      */
@@ -578,17 +592,7 @@ class EffectsManager {
         this.screenShake(isHeavy ? 'lg' : 'md');
 
         // Rotating 12-point arcane runic mandala
-        this.activeMagicRings.push({
-            x: to.x,
-            y: to.y,
-            radius: 8,
-            maxRadius: to.width * (isHeavy ? 0.95 : 0.8),
-            color: runeCol,
-            rotation: 0,
-            vRot: 0.07,
-            alpha: 1,
-            decay: 0.026
-        });
+        this.addMagicRing(to.x, to.y, to.width * (isHeavy ? 0.95 : 0.8), runeCol, 0.026);
 
         this.addShockwave(to.x, to.y, to.width * (isHeavy ? 1.15 : 0.95), iceCol, 4.5);
         this.addShockwave(to.x, to.y, to.width * 0.65, runeCol, 2.5);
@@ -1453,7 +1457,7 @@ class EffectsManager {
             case 'runic':
             default:
                 // Rotating geometric glyphs
-                this.addMagicRing(x, y, 45, reaction.primaryColor, 20);
+                this.addMagicRing(x, y, 45, reaction.primaryColor, 0.03);
                 for (let i = 0; i < count; i++) {
                     const ang = Math.random() * Math.PI * 2;
                     this.spawnParticle({

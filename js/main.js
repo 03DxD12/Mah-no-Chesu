@@ -104,10 +104,20 @@ class MahoNoChesuApp {
                     customDrawer.classList.add('hidden');
                     return;
                 }
+                const pauseModal = document.getElementById('modal-pause-menu');
+                if (pauseModal && pauseModal.classList.contains('active')) {
+                    this.presentation?.closePauseMenu();
+                    return;
+                }
                 const locked = new Set(['modal-main-menu', 'modal-promotion', 'modal-draw-offer', 'modal-match-results']);
                 const activeModals = Array.from(document.querySelectorAll('.modal-overlay.active')).filter(m => !locked.has(m.id));
                 if (activeModals.length > 0) {
                     activeModals[activeModals.length - 1].classList.remove('active');
+                    return;
+                }
+                // Toggle Pause Menu during active match when no modal is open
+                if (!document.querySelector('.modal-overlay.active') && this.presentation && !this.learningMode) {
+                    this.presentation.openPauseMenu();
                 }
             });
         }
@@ -211,14 +221,18 @@ class MahoNoChesuApp {
         document.querySelectorAll('.modal-close').forEach(btn => {
             btn.addEventListener('click', (e) => {
                 this.audio.playUiClick();
-                e.target.closest('.modal-overlay')?.classList.remove('active');
+                const overlay = e.target.closest('.modal-overlay');
+                overlay?.classList.remove('active');
+                if (btn.textContent.trim() === 'Return to Menu') {
+                    modalMainMenu?.classList.add('active');
+                }
             });
         });
 
-        // Dismiss modal on backdrop click (outside modal card)
+        // Dismiss modal on backdrop click (outside modal card), except mandatory promotion modal
         document.querySelectorAll('.modal-overlay').forEach(overlay => {
             overlay.addEventListener('click', (e) => {
-                if (e.target === overlay) {
+                if (e.target === overlay && overlay.id !== 'modal-promotion') {
                     this.audio?.playUiClick();
                     overlay.classList.remove('active');
                 }
@@ -234,12 +248,12 @@ class MahoNoChesuApp {
         });
 
         // Match Clock Timers (Point 15)
-        document.querySelectorAll('.btn-timer-chip').forEach(btn => {
+        document.querySelectorAll('#timer-chips-grid .btn-timer-chip').forEach(btn => {
             btn.addEventListener('click', () => {
                 this.audio.playUiClick();
-                document.querySelectorAll('.btn-timer-chip').forEach(b => b.classList.remove('active'));
+                document.querySelectorAll('#timer-chips-grid .btn-timer-chip').forEach(b => b.classList.remove('active'));
                 btn.classList.add('active');
-                this.timerMode = btn.dataset.time || 'none';
+                this.timerMode = btn.dataset.timer || 'none';
             });
         });
 
@@ -283,22 +297,6 @@ class MahoNoChesuApp {
             this.openLoadoutModal(this.playerColor === 'w' ? 'white' : 'black');
         });
 
-        // Game Over Buttons
-        document.getElementById('btn-results-rematch')?.addEventListener('click', () => {
-            document.getElementById('modal-match-results')?.classList.remove('active');
-            this.startNewMatch(this.gameMode);
-        });
-
-        document.getElementById('btn-results-menu')?.addEventListener('click', () => {
-            document.getElementById('modal-match-results')?.classList.remove('active');
-            modalModeSelect.classList.add('active');
-        });
-
-        document.getElementById('btn-results-menu')?.addEventListener('click', () => {
-            document.getElementById('modal-match-results')?.classList.remove('active');
-            modalMainMenu.classList.add('active');
-        });
-
         // Sound Toggle in Top Bar
         const btnSound = document.getElementById('btn-sound-toggle');
         const iconOn = document.getElementById('icon-sound-on');
@@ -313,22 +311,38 @@ class MahoNoChesuApp {
         });
 
         // Match Presets (Spec 39)
-        document.querySelectorAll('.btn-preset-chip').forEach(btn => {
+        document.querySelectorAll('#match-preset-chips-grid .btn-timer-chip').forEach(btn => {
             btn.addEventListener('click', () => {
                 this.audio.playUiClick();
-                document.querySelectorAll('.btn-preset-chip').forEach(b => b.classList.remove('active'));
+                document.querySelectorAll('#match-preset-chips-grid .btn-timer-chip').forEach(b => b.classList.remove('active'));
                 btn.classList.add('active');
-                if (this.presentation) {
-                    this.presentation.setPreset(btn.dataset.preset || 'casual');
+                const preset = btn.dataset.preset || 'casual';
+                if (preset === 'competitive') {
+                    this.timerMode = '5m';
+                    this.clockIncrement = 0;
+                    document.querySelectorAll('#timer-chips-grid .btn-timer-chip').forEach(b => {
+                        b.classList.toggle('active', b.dataset.timer === '5m');
+                    });
+                    document.querySelectorAll('#timer-increment-chips-grid .btn-timer-chip').forEach(b => {
+                        b.classList.toggle('active', b.dataset.increment === '0');
+                    });
+                } else if (preset === 'cinematic') {
+                    this.settings.settings.animationSpeed = 'cinematic';
+                    this.settings.settings.particles = 'high';
+                    this.settings.saveSettings();
+                } else if (preset === 'low_performance') {
+                    this.settings.settings.animationSpeed = 'fast';
+                    this.settings.settings.particles = 'low';
+                    this.settings.saveSettings();
                 }
             });
         });
 
         // Timer Increments (Spec 35)
-        document.querySelectorAll('.btn-increment-chip').forEach(btn => {
+        document.querySelectorAll('#timer-increment-chips-grid .btn-timer-chip').forEach(btn => {
             btn.addEventListener('click', () => {
                 this.audio.playUiClick();
-                document.querySelectorAll('.btn-increment-chip').forEach(b => b.classList.remove('active'));
+                document.querySelectorAll('#timer-increment-chips-grid .btn-timer-chip').forEach(b => b.classList.remove('active'));
                 btn.classList.add('active');
                 this.clockIncrement = parseInt(btn.dataset.increment || '0', 10);
             });
@@ -379,20 +393,15 @@ class MahoNoChesuApp {
 
         document.getElementById('btn-promo-lab-set-default')?.addEventListener('click', () => {
             this.audio.playUiClick();
-            if (this.promoLabState && this.promoLabState.element) {
-                this.loadout.whiteLoadout['q'] = this.promoLabState.element;
+            const chosenElem = this.promoLabState?.newElem || this.promoLabState?.element;
+            if (chosenElem) {
+                this.loadout.whiteLoadout['q'] = chosenElem;
                 this.loadout.saveLoadouts();
-                this.effects.showAttackName(`DEFAULT QUEEN SET TO ${this.promoLabState.element.toUpperCase()}`);
+                this.effects.showAttackName(`DEFAULT QUEEN SET TO ${chosenElem.toUpperCase()}`);
             }
         });
 
         // Match History Modal (Spec 77 - 79)
-        (document.getElementById('btn-history') || document.getElementById('menu-btn-match-history'))?.addEventListener('click', () => {
-            this.audio.playUiClick();
-            if (this.presentation) {
-                this.presentation.openMatchHistoryModal();
-            }
-        });
         document.getElementById('menu-btn-match-history')?.addEventListener('click', () => {
             this.audio.playUiClick();
             document.getElementById('modal-main-menu')?.classList.remove('active');
@@ -761,10 +770,8 @@ class MahoNoChesuApp {
         // 2. Custom Army Name (Spec 41)
         document.getElementById('btn-rename-army')?.addEventListener('click', () => {
             this.audio.playUiClick();
-            const currentName = this.loadout.getEffectiveArmyName(
-                this.loadoutActiveSide === 'white' ? this.loadout.whiteLoadout : this.loadout.blackLoadout,
-                this.loadoutActiveSide
-            );
+            const activeLoadout = this.loadoutActiveSide === 'white' ? this.loadout.whiteLoadout : this.loadout.blackLoadout;
+            const currentName = this.loadout.getEffectiveArmyName(this.loadoutActiveSide, activeLoadout);
             const newName = prompt(`Enter a custom name for your ${this.loadoutActiveSide.toUpperCase()} army:`, currentName);
             if (newName && newName.trim()) {
                 this.loadout.setCustomArmyName(this.loadoutActiveSide, newName.trim());
@@ -788,13 +795,10 @@ class MahoNoChesuApp {
 
         (document.getElementById('btn-loadout-save') || document.getElementById('btn-save-current-army'))?.addEventListener('click', () => {
             this.audio.playUiClick();
-            const defaultName = this.loadout.getEffectiveArmyName(
-                this.loadoutActiveSide === 'white' ? this.loadout.whiteLoadout : this.loadout.blackLoadout,
-                this.loadoutActiveSide
-            );
+            const currentLoadout = this.loadoutActiveSide === 'white' ? this.loadout.whiteLoadout : this.loadout.blackLoadout;
+            const defaultName = this.loadout.getEffectiveArmyName(this.loadoutActiveSide, currentLoadout);
             const armyName = prompt('Enter a name for this saved loadout:', defaultName);
             if (armyName && armyName.trim()) {
-                const currentLoadout = this.loadoutActiveSide === 'white' ? this.loadout.whiteLoadout : this.loadout.blackLoadout;
                 this.loadout.saveArmy(armyName.trim(), currentLoadout);
                 this.renderSavedArmiesList();
                 this.effects.showAttackName(`ARMY "${armyName.trim().toUpperCase()}" SAVED`);
@@ -832,12 +836,7 @@ class MahoNoChesuApp {
             this.effects.showAttackName('DEFAULT ELEMENTS RESTORED');
         });
 
-        // 6. Save Loadout Button
-        document.getElementById('btn-loadout-save')?.addEventListener('click', () => {
-            this.audio.playUiClick();
-            this.loadout.saveLoadouts();
-            this.effects.showAttackName('LOADOUT SAVED LOCALLY');
-        });
+        // 6. Start Match Button (save locally handled by btn-loadout-save above)
 
         // 7. Start Match Button
         (document.getElementById('btn-loadout-start') || document.getElementById('btn-loadout-start-match'))?.addEventListener('click', () => {
@@ -932,13 +931,13 @@ class MahoNoChesuApp {
 
     renderArmyIdentityBanner() {
         const activeLoadout = this.loadoutActiveSide === 'white' ? this.loadout.whiteLoadout : this.loadout.blackLoadout;
-        const armyName = this.loadout.getEffectiveArmyName(activeLoadout, this.loadoutActiveSide);
+        const armyName = this.loadout.getEffectiveArmyName(this.loadoutActiveSide, activeLoadout);
         const syn = this.loadout.calculateElementSynergies(activeLoadout);
         const dominantMeta = this.loadout.getElementMeta(syn.dominantElement);
 
         const iconEl = document.getElementById('loadout-army-icon');
         const nameEl = document.getElementById('loadout-army-name-text') || document.getElementById('loadout-army-name');
-        const badgeEl = document.getElementById('synergy-badge-main') || document.getElementById('loadout-army-synergy-badge');
+        const badgeEl = document.getElementById('loadout-army-pill') || document.getElementById('loadout-army-synergy-badge');
 
         if (iconEl) iconEl.textContent = dominantMeta.icon || '⚔️';
         if (nameEl) {
@@ -1479,6 +1478,7 @@ class MahoNoChesuApp {
         this.labState = {
             pieceType: 'n',
             element: 'lightning',
+            color: 'w',
             targetType: 'crystal',
             targetElement: 'ice',
             action: 'capture',
@@ -1495,7 +1495,7 @@ class MahoNoChesuApp {
                 tab.classList.add('active');
 
                 const targetTab = tab.dataset.labTab || tab.dataset.target;
-                document.querySelectorAll('.lab-tab-content').forEach(c => c.classList.add('hidden'));
+                document.querySelectorAll('.lab-view-panel, .lab-tab-content').forEach(c => c.classList.add('hidden'));
                 (document.getElementById(`lab-view-${targetTab}`) || document.getElementById(`lab-tab-${targetTab}`))?.classList.remove('hidden');
 
                 if (targetTab === 'sandbox') this.renderLabSandboxStage();
@@ -1549,12 +1549,12 @@ class MahoNoChesuApp {
         });
 
         // 4. Target Dummy Type Selector (Crystal, Pawn, Knight, King)
-        document.querySelectorAll('.btn-target-chip').forEach(btn => {
+        document.querySelectorAll('.btn-target-type, .btn-target-chip').forEach(btn => {
             btn.addEventListener('click', () => {
                 this.audio.playUiClick();
-                document.querySelectorAll('.btn-target-chip').forEach(b => b.classList.remove('active'));
+                document.querySelectorAll('.btn-target-type, .btn-target-chip').forEach(b => b.classList.remove('active'));
                 btn.classList.add('active');
-                this.labState.targetType = btn.dataset.targetType;
+                this.labState.targetType = btn.dataset.target || btn.dataset.targetType || 'crystal';
                 this.renderLabSandboxStage();
             });
         });
@@ -1587,7 +1587,7 @@ class MahoNoChesuApp {
 
         // 7. Developer HUD Drawer & Benchmark (Specs 52 - 54)
         (document.getElementById('btn-lab-toggle-dev') || document.getElementById('btn-toggle-dev-tools'))?.addEventListener('click', () => {
-            const drawer = document.getElementById('drawer-dev-tools');
+            const drawer = document.getElementById('lab-dev-drawer') || document.getElementById('drawer-dev-tools');
             drawer?.classList.toggle('hidden');
         });
 
@@ -1673,7 +1673,7 @@ class MahoNoChesuApp {
     }
 
     renderLabTargetElements() {
-        const container = document.getElementById('lab-target-element-chips');
+        const container = document.getElementById('lab-target-elements-grid') || document.getElementById('lab-target-element-chips');
         if (!container) return;
 
         container.innerHTML = '';
@@ -1697,17 +1697,19 @@ class MahoNoChesuApp {
     }
 
     renderLabSandboxStage() {
-        const attackerActor = document.getElementById('lab-actor-attacker');
-        const targetActor = document.getElementById('lab-actor-target');
+        const attackerActor = document.getElementById('lab-fighter-attacker') || document.getElementById('lab-actor-attacker');
+        const targetActor = document.getElementById('lab-fighter-target') || document.getElementById('lab-actor-target');
         const elemMeta = this.loadout.getElementMeta(this.labState.element);
         const ability = this.loadout.getAbilityDetails(this.labState.pieceType, this.labState.element);
         const pieceNames = { p: 'Pawn', n: 'Knight', b: 'Bishop', r: 'Rook', q: 'Queen', k: 'King' };
+        const attackerColor = this.labState.color || 'w';
+        const defenderColor = attackerColor === 'w' ? 'b' : 'w';
 
         // Render attacker
         if (attackerActor) {
             attackerActor.innerHTML = `
                 <div class="preview-actor-svg" style="--actor-glow: ${elemMeta.color};">
-                    ${this.ui.getPieceSVG(this.labState.pieceType, 'w')}
+                    ${this.ui.getPieceSVG(this.labState.pieceType, attackerColor)}
                 </div>
                 <span class="preview-actor-label">${pieceNames[this.labState.pieceType]} (${elemMeta.name})</span>
             `;
@@ -1728,19 +1730,20 @@ class MahoNoChesuApp {
             } else {
                 targetActor.innerHTML = `
                     <div class="preview-actor-svg" style="--actor-glow: ${defMeta.color};">
-                        ${this.ui.getPieceSVG(this.labState.targetType, 'b')}
+                        ${this.ui.getPieceSVG(this.labState.targetType, defenderColor)}
                     </div>
-                    <span class="preview-actor-label">${pieceNames[this.labState.targetType]} (${defMeta.name})</span>
+                    <span class="preview-actor-label">${pieceNames[this.labState.targetType] || 'Target'} (${defMeta.name})</span>
                 `;
             }
         }
 
         // Update Reaction Clash Banner (Specs 20 - 32)
+        const defMeta = this.loadout.getElementMeta(this.labState.targetElement);
         const reaction = this.effects.getElementReaction(this.labState.element, this.labState.targetElement);
         const rxTitle = document.getElementById('lab-reaction-title');
         const rxFx = document.getElementById('lab-reaction-fx');
-        if (rxTitle) rxTitle.textContent = reaction.name;
-        if (rxFx) rxFx.textContent = reaction.desc;
+        if (rxTitle) rxTitle.textContent = reaction ? reaction.name : `${elemMeta.name.toUpperCase()} VS ${defMeta.name.toUpperCase()}`;
+        if (rxFx) rxFx.textContent = reaction ? reaction.desc : ability.desc;
 
         // Update Favorite effect button
         const favBtn = document.getElementById('btn-lab-fav-effect');
@@ -1759,9 +1762,9 @@ class MahoNoChesuApp {
             const ctx = canvas.getContext('2d');
             ctx.clearRect(0, 0, canvas.width, canvas.height);
         }
-        const attackerActor = document.getElementById('lab-actor-attacker');
+        const attackerActor = document.getElementById('lab-fighter-attacker') || document.getElementById('lab-actor-attacker');
         if (attackerActor) attackerActor.style.transform = 'translateX(0) scale(1)';
-        const targetActor = document.getElementById('lab-actor-target');
+        const targetActor = document.getElementById('lab-fighter-target') || document.getElementById('lab-actor-target');
         if (targetActor) targetActor.style.transform = 'translateX(0) scale(1)';
     }
 
@@ -1780,8 +1783,8 @@ class MahoNoChesuApp {
         const speedMult = this.labState.slowMo ? 2.0 : 1.0;
         const elemMeta = this.loadout.getElementMeta(this.labState.element);
         const ability = this.loadout.getAbilityDetails(this.labState.pieceType, this.labState.element);
-        const attackerActor = document.getElementById('lab-actor-attacker');
-        const targetActor = document.getElementById('lab-actor-target');
+        const attackerActor = document.getElementById('lab-fighter-attacker') || document.getElementById('lab-actor-attacker');
+        const targetActor = document.getElementById('lab-fighter-target') || document.getElementById('lab-actor-target');
 
         this.audio.playElementSound(this.labState.element);
         this.effects.showAttackName(`${elemMeta.name.toUpperCase()} • ${ability.name}`);
@@ -1990,18 +1993,21 @@ class MahoNoChesuApp {
             });
         }
 
-        (document.getElementById('btn-promo-lab-play') || document.getElementById('btn-play-promo-ascension'))?.addEventListener('click', () => {
-            this.audio.playUiClick();
-            this.effects.showAttackName(`ASCENSION: ${this.promoLabState.style.toUpperCase()}`);
-            this.effects.playPawnAscensionSequence({
-                pawnSq: 'e7',
-                promoPiece: this.promoLabState.targetPiece,
-                chosenElement: this.promoLabState.newElem,
-                ascensionStyle: this.promoLabState.style,
-                color: 'w',
-                isFlipped: false
+        if (!this._promoPlayWired) {
+            this._promoPlayWired = true;
+            (document.getElementById('btn-promo-lab-play') || document.getElementById('btn-play-promo-ascension'))?.addEventListener('click', () => {
+                this.audio.playUiClick();
+                this.effects.showAttackName(`ASCENSION: ${this.promoLabState.style.toUpperCase()}`);
+                this.effects.playPawnAscensionSequence({
+                    pawnSq: 'e7',
+                    promoPiece: this.promoLabState.targetPiece,
+                    chosenElement: this.promoLabState.newElem,
+                    ascensionStyle: this.promoLabState.style,
+                    color: 'w',
+                    isFlipped: false
+                });
             });
-        });
+        }
     }
 
     renderCompareModeStage() {
@@ -2009,35 +2015,38 @@ class MahoNoChesuApp {
         this.compareRightElem = this.compareRightElem || 'lightning';
         this.comparePiece = this.comparePiece || 'n';
 
-        const runLeft = () => {
-            this.effects.showAttackName(`LEFT: ${this.compareLeftElem.toUpperCase()}`);
-            this.audio.playElementSound(this.compareLeftElem);
-        };
+        if (!this._compareWired) {
+            this._compareWired = true;
+            const runLeft = () => {
+                this.effects.showAttackName(`LEFT: ${this.compareLeftElem.toUpperCase()}`);
+                this.audio.playElementSound(this.compareLeftElem);
+            };
 
-        const runRight = () => {
-            this.effects.showAttackName(`RIGHT: ${this.compareRightElem.toUpperCase()}`);
-            this.audio.playElementSound(this.compareRightElem);
-        };
+            const runRight = () => {
+                this.effects.showAttackName(`RIGHT: ${this.compareRightElem.toUpperCase()}`);
+                this.audio.playElementSound(this.compareRightElem);
+            };
 
-        (document.getElementById('btn-compare-play-left') || document.getElementById('btn-compare-left'))?.addEventListener('click', () => {
-            this.audio.playUiClick();
-            runLeft();
-        });
+            (document.getElementById('btn-compare-play-left') || document.getElementById('btn-compare-left'))?.addEventListener('click', () => {
+                this.audio.playUiClick();
+                runLeft();
+            });
 
-        (document.getElementById('btn-compare-play-right') || document.getElementById('btn-compare-right'))?.addEventListener('click', () => {
-            this.audio.playUiClick();
-            runRight();
-        });
+            (document.getElementById('btn-compare-play-right') || document.getElementById('btn-compare-right'))?.addEventListener('click', () => {
+                this.audio.playUiClick();
+                runRight();
+            });
 
-        (document.getElementById('btn-compare-play-both') || document.getElementById('btn-compare-both'))?.addEventListener('click', () => {
-            this.audio.playUiClick();
-            runLeft();
-            setTimeout(() => runRight(), 800);
-        });
+            (document.getElementById('btn-compare-play-both') || document.getElementById('btn-compare-both'))?.addEventListener('click', () => {
+                this.audio.playUiClick();
+                runLeft();
+                setTimeout(() => runRight(), 800);
+            });
+        }
     }
 
     runPerformanceBenchmark() {
-        const resultEl = document.getElementById('perf-benchmark-result');
+        const resultEl = document.getElementById('perf-recommendation-badge') || document.getElementById('perf-benchmark-result');
         if (resultEl) resultEl.textContent = 'Running benchmark...';
 
         const start = performance.now();
@@ -2111,9 +2120,9 @@ class MahoNoChesuApp {
 
                 // Switch to sandbox tab
                 document.querySelectorAll('.lab-tab-btn').forEach(t => t.classList.remove('active'));
-                document.querySelector('[data-lab-tab="sandbox"]')?.classList.add('active');
-                document.querySelectorAll('.lab-tab-content').forEach(c => c.classList.add('hidden'));
-                document.getElementById('lab-tab-sandbox')?.classList.remove('hidden');
+                (document.querySelector('[data-target="sandbox"]') || document.querySelector('[data-lab-tab="sandbox"]'))?.classList.add('active');
+                document.querySelectorAll('.lab-view-panel, .lab-tab-content').forEach(c => c.classList.add('hidden'));
+                (document.getElementById('lab-view-sandbox') || document.getElementById('lab-tab-sandbox'))?.classList.remove('hidden');
 
                 this.renderLabAttackerPieces();
                 this.renderLabElements();
@@ -2156,7 +2165,7 @@ class MahoNoChesuApp {
         const evalScore = document.getElementById('eval-score');
         toggleEvalBtn?.addEventListener('click', () => {
             if (this.ai && evalScore) {
-                const score = this.ai.evaluatePosition(this.engine);
+                const score = this.ai.evaluateBoard(this.engine);
                 const pawnScore = (score / 100).toFixed(2);
                 evalScore.textContent = (score >= 0 ? '+' : '') + pawnScore;
                 if (devConsole) devConsole.textContent = `Static Evaluation: ${pawnScore} pawns (Perspective: White)`;

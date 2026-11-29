@@ -154,7 +154,7 @@ class MatchStatsTracker {
                 bestKey = k;
             }
         }
-        if (!bestKey) return { name: 'None', score: 0 };
+        if (!bestKey) return { color: '', pieceName: 'None yet', score: 0 };
         const [color, type] = bestKey.split('_');
         const names = { p: 'Pawn', n: 'Knight', b: 'Bishop', r: 'Rook', q: 'Queen', k: 'King' };
         return {
@@ -466,7 +466,7 @@ class MatchPresentationController {
                     // AI auto selects Queen + AI Element
                     promoChoice = {
                         pieceType: 'q',
-                        element: this.app.loadout.getPieceElement(piece.color === 'w' ? 'white' : 'black', 'q') || 'fire',
+                        element: this.app.loadout.getElementForPiece(piece.color === 'w' ? 'white' : 'black', 'q') || 'fire',
                         style: 'elemental'
                     };
                 }
@@ -536,37 +536,39 @@ class MatchPresentationController {
 
             this.app.updateStatusDisplay();
 
-            // Handle Check or Checkmate Presentation
-            if (status.gameOver && status.reason === 'checkmate') {
-                await this.presentCheckmateSequence({
-                    winnerColor: piece.color,
-                    winningPieceType: promotedPieceType || piece.type,
-                    element: move.element || element,
-                    abilityName: abilityDetails.name,
-                    loserKingSq: this.app.engine.findKing(piece.color === 'w' ? 'b' : 'w')
-                });
-            } else if (status.inCheck) {
-                await this.presentCheckSequence({
-                    checkingColor: piece.color,
-                    element: move.element || element,
-                    targetKingSq: this.app.engine.findKing(piece.color === 'w' ? 'b' : 'w'),
-                    isDoubleCheck: Boolean(this.app.engine.isDoubleCheck && this.app.engine.isDoubleCheck(this.app.engine.turn))
-                });
-            } else if (status.gameOver) {
-                this.presentDrawSequence(status.reason || 'Draw');
-            }
+            // Handle Check or Checkmate Presentation (skip match-end/AI triggers during Academy/Puzzles)
+            if (!this.app.learningMode) {
+                if (status.gameOver && status.reason === 'checkmate') {
+                    await this.presentCheckmateSequence({
+                        winnerColor: piece.color,
+                        winningPieceType: promotedPieceType || piece.type,
+                        element: move.element || element,
+                        abilityName: abilityDetails.name,
+                        loserKingSq: this.app.engine.findKing(piece.color === 'w' ? 'b' : 'w')
+                    });
+                } else if (status.inCheck) {
+                    await this.presentCheckSequence({
+                        checkingColor: piece.color,
+                        element: move.element || element,
+                        targetKingSq: this.app.engine.findKing(piece.color === 'w' ? 'b' : 'w'),
+                        isDoubleCheck: Boolean(this.app.engine.isDoubleCheck && this.app.engine.isDoubleCheck(this.app.engine.turn))
+                    });
+                } else if (status.gameOver) {
+                    this.presentDrawSequence(status.reason || 'Draw');
+                }
 
-            // Transfer turn and transition player panels
-            if (!status.gameOver) {
-                this.updateActivePlayerPanel(this.app.engine.turn);
-                this.startClockForActiveTurn();
+                // Transfer turn and transition player panels
+                if (!status.gameOver) {
+                    this.updateActivePlayerPanel(this.app.engine.turn);
+                    this.startClockForActiveTurn();
 
-                // Trigger AI reply if it's computer's turn in PvC
-                if (this.app.gameMode === 'pvc' && this.app.engine.turn !== this.app.playerColor) {
-                    if (this.app.scheduleAIMove) {
-                        this.app.scheduleAIMove(80);
-                    } else {
-                        setTimeout(() => this.app.triggerAIMove(), 80);
+                    // Trigger AI reply if it's computer's turn in PvC
+                    if (this.app.gameMode === 'pvc' && this.app.engine.turn !== this.app.playerColor) {
+                        if (this.app.scheduleAIMove) {
+                            this.app.scheduleAIMove(80);
+                        } else {
+                            setTimeout(() => this.app.triggerAIMove(), 80);
+                        }
                     }
                 }
             }
@@ -785,8 +787,8 @@ class MatchPresentationController {
         }
 
         // Update Army Identity Banners in player cards
-        const whiteArmyName = this.app.loadout.getEffectiveArmyName(this.app.loadout.whiteLoadout, 'white');
-        const blackArmyName = this.app.loadout.getEffectiveArmyName(this.app.loadout.blackLoadout, 'black');
+        const whiteArmyName = this.app.loadout.getEffectiveArmyName('white', this.app.loadout.whiteLoadout);
+        const blackArmyName = this.app.loadout.getEffectiveArmyName('black', this.app.loadout.blackLoadout);
 
         const whitePlayerNameEl = document.getElementById('white-player-name');
         const blackPlayerNameEl = document.getElementById('black-player-name');
@@ -948,7 +950,11 @@ class MatchPresentationController {
         if (promosEl) promosEl.textContent = `W: ${this.stats.promotions.white} • B: ${this.stats.promotions.black}`;
 
         const activePiece = this.stats.getMostActivePiece();
-        if (activePieceEl) activePieceEl.textContent = `${activePiece.color} ${activePiece.pieceName} (${activePiece.score} pts)`;
+        if (activePieceEl) {
+            activePieceEl.textContent = activePiece.score > 0
+                ? `${activePiece.color} ${activePiece.pieceName} (${activePiece.score} pts)`
+                : 'None yet (0 pts)';
+        }
 
         const topElem = this.stats.getMostUsedElement();
         if (topElemEl) topElemEl.textContent = `${topElem.element.toUpperCase()} (${topElem.captures} captures)`;
@@ -1137,8 +1143,8 @@ class MatchPresentationController {
                 gameMode: this.app.gameMode,
                 moves: this.stats.movesCount,
                 duration: this.stats.getDurationString(),
-                whiteArmy: this.app.loadout.getEffectiveArmyName(this.app.loadout.whiteLoadout, 'white'),
-                blackArmy: this.app.loadout.getEffectiveArmyName(this.app.loadout.blackLoadout, 'black'),
+                whiteArmy: this.app.loadout.getEffectiveArmyName('white', this.app.loadout.whiteLoadout),
+                blackArmy: this.app.loadout.getEffectiveArmyName('black', this.app.loadout.blackLoadout),
                 topElement: this.stats.getMostUsedElement().element
             };
 
@@ -1166,10 +1172,16 @@ class MatchPresentationController {
             };
 
             stats.games++;
-            if (match.winner === 'White' && this.app.playerColor === 'w') stats.wins++;
-            else if (match.winner === 'Black' && this.app.playerColor === 'b') stats.wins++;
-            else if (match.winner === 'Draw') stats.draws++;
-            else stats.losses++;
+            if (match.winner === 'Draw') {
+                stats.draws++;
+            } else if (this.app.gameMode === 'pvc') {
+                const playerWon = (match.winner === 'White' && this.app.playerColor === 'w') ||
+                    (match.winner === 'Black' && this.app.playerColor === 'b');
+                if (playerWon) stats.wins++;
+                else stats.losses++;
+            } else {
+                stats.wins++;
+            }
 
             if (match.reason === 'Checkmate') stats.checkmates++;
             stats.promotions += (this.stats.promotions.white + this.stats.promotions.black);
