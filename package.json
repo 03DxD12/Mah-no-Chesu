@@ -1,0 +1,15 @@
+{
+  "name": "maho-no-chesu",
+  "version": "2.3.0",
+  "description": "Mahō no Chesu - Elemental Chess with hardened Node.js backend, server-authoritative chess/AI engine, and SQLite persistence",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test:security": "node tests/security-verification.js"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "license": "MIT"
+}
+

@@ -489,6 +489,24 @@ class MatchPresentationController {
                 });
             }
 
+            // Server-authoritative move validation for regular matches
+            if (!this.app.learningMode && !move._fromServer) {
+                if (!this.app.serverMatchId || !window.apiClient?.isAuthenticated()) {
+                    this.app.openAuthModal?.();
+                    return;
+                }
+                try {
+                    await window.apiClient.submitMove(this.app.serverMatchId, move);
+                } catch (apiErr) {
+                    if (apiErr.status === 401) {
+                        this.app.openAuthModal?.();
+                    } else {
+                        this.app.ui.setStatus(apiErr.message || 'Move rejected by server.', false);
+                    }
+                    return;
+                }
+            }
+
             // Generate SAN before state mutation
             const san = this.app.engine.generateSAN(move);
             move.san = san;
@@ -718,6 +736,9 @@ class MatchPresentationController {
     }
 
     handleResignation(resigningColor) {
+        if (this.app.serverMatchId && window.apiClient?.isAuthenticated()) {
+            window.apiClient.resignMatch(this.app.serverMatchId, resigningColor).catch(() => {});
+        }
         const winner = resigningColor === 'w' ? 'Black' : 'White';
         this.app.audio.playGameOver();
         this.showNonIntrusiveAttackBanner(`${resigningColor === 'w' ? 'WHITE' : 'BLACK'} RESIGNS • ${winner.toUpperCase()} WINS`, 'light', 2000);

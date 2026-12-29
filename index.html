@@ -1909,19 +1909,49 @@
         </div>
     </div>
 
+    <!-- Arcane Gate Authentication Modal -->
+    <div id="modal-auth" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+        <div class="modal-card modal-settings-card" style="max-width: 420px;">
+            <div class="modal-header">
+                <h2 id="auth-modal-title">🔐 Arcane Gate</h2>
+                <button type="button" class="btn-icon modal-close" aria-label="Close Auth">&times;</button>
+            </div>
+            <p class="modal-subtitle" style="margin-bottom: 0.75rem; color: var(--text-secondary); font-size: 0.85rem;">
+                Sign in or create a tactician account to play server-verified matches, battle the Arcane AI, and save progression.
+            </p>
+            <div style="display:flex; gap:0.5rem; margin-bottom:0.85rem;">
+                <button type="button" id="btn-auth-tab-login" class="btn-primary" style="flex:1; padding:0.5rem;">Sign In</button>
+                <button type="button" id="btn-auth-tab-register" class="btn-secondary" style="flex:1; padding:0.5rem;">Create Account</button>
+            </div>
+            <form id="form-auth" class="settings-form" autocomplete="off">
+                <div class="setting-row" style="flex-direction:column; align-items:stretch; gap:0.3rem;">
+                    <label for="auth-username">Tactician Username</label>
+                    <input type="text" id="auth-username" minlength="3" maxlength="24" pattern="[a-zA-Z0-9_-]{3,24}" required placeholder="3-24 chars (letters, numbers, _ or -)" style="padding:0.55rem 0.75rem; background:var(--bg-surface-elevated); border:1px solid rgba(255,255,255,0.18); color:var(--text-primary); border-radius:6px;">
+                </div>
+                <div class="setting-row" style="flex-direction:column; align-items:stretch; gap:0.3rem;">
+                    <label for="auth-password">Password</label>
+                    <input type="password" id="auth-password" minlength="8" maxlength="128" required placeholder="At least 8 characters" style="padding:0.55rem 0.75rem; background:var(--bg-surface-elevated); border:1px solid rgba(255,255,255,0.18); color:var(--text-primary); border-radius:6px;">
+                </div>
+                <div id="auth-error-msg" style="color:#f87171; font-size:0.8rem; min-height:1.1rem;"></div>
+                <button type="submit" id="btn-auth-submit" class="btn-primary" style="padding:0.65rem; margin-top:0.25rem;">Enter the Arena</button>
+            </form>
+        </div>
+    </div>
+
     <!-- Floating Progression Notification Toast Container (Spec 73, 110) -->
     <div id="progression-toast-container" class="progression-toast-container" aria-live="polite"></div>
 
-    <!-- Scripts (Ordered for GitHub Pages static execution) -->
+    <!-- Scripts -->
+    <script src="./js/api-client.js?v=2.3.0"></script>
     <script src="./js/chess.js?v=2.2.0"></script>
     <script src="./js/loadout.js?v=2.2.0"></script>
     <script src="./js/audio.js?v=2.2.0"></script>
     <script src="./js/effects.js?v=2.2.1"></script>
     <script src="./js/settings.js?v=2.2.0"></script>
     <script src="./js/ui.js?v=2.2.1"></script>
-    <script src="./js/ai.js?v=2.2.0"></script>
+    <script src="./js/ai.js?v=2.3.0"></script>
     <script src="./js/progression.js?v=2.2.0"></script>
     <script src="./js/match-presentation.js?v=2.2.0"></script>
-    <script src="./js/main.js?v=2.2.4"></script>
+    <script src="./js/main.js?v=2.3.0"></script>
 </body>
 </html>

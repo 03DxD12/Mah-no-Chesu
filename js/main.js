@@ -20,6 +20,7 @@ class MahoNoChesuApp {
         this.moveHistoryLog = []; // { san, move }
         this.isAnimating = false;
         this.matchId = 0;
+        this.serverMatchId = null;
         this.aiMoveTimer = null;
         this.isAITurnPending = false;
         this.consecutiveCaptures = 0;
@@ -54,6 +55,7 @@ class MahoNoChesuApp {
         this.labActiveTab = 'sandbox'; // 'sandbox' | 'gallery'
 
         this.initSettingsHooks();
+        this.initAuthSystem();
         this.initMenuModals();
         this.initLoadoutModal();
         this.initLaboratoryModal();
@@ -66,6 +68,83 @@ class MahoNoChesuApp {
 
     initSettingsHooks() {
         this.settings.onChange((s) => this.applyRuntimeSettings(s));
+    }
+
+    initAuthSystem() {
+        this._authMode = 'login';
+        const modal = document.getElementById('modal-auth');
+        const tabLogin = document.getElementById('btn-auth-tab-login');
+        const tabReg = document.getElementById('btn-auth-tab-register');
+        const form = document.getElementById('form-auth');
+        const errEl = document.getElementById('auth-error-msg');
+        const submitBtn = document.getElementById('btn-auth-submit');
+
+        const setMode = (m) => {
+            this._authMode = m;
+            if (tabLogin) tabLogin.className = m === 'login' ? 'btn-primary' : 'btn-secondary';
+            if (tabReg) tabReg.className = m === 'register' ? 'btn-primary' : 'btn-secondary';
+            if (submitBtn) submitBtn.textContent = m === 'login' ? 'Sign In & Enter Arena' : 'Create Account & Enter';
+            if (errEl) errEl.textContent = '';
+        };
+
+        tabLogin?.addEventListener('click', () => setMode('login'));
+        tabReg?.addEventListener('click', () => setMode('register'));
+
+        form?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const username = document.getElementById('auth-username')?.value.trim() || '';
+            const password = document.getElementById('auth-password')?.value || '';
+            if (errEl) errEl.textContent = '';
+            try {
+                if (this._authMode === 'register') {
+                    await window.apiClient.register(username, password);
+                } else {
+                    await window.apiClient.login(username, password);
+                }
+                modal?.classList.remove('active');
+                await this.syncFromServer();
+                this.effects.showAttackName(`WELCOME, ${username.toUpperCase()}`);
+            } catch (err) {
+                if (errEl) errEl.textContent = err.message || 'Authentication failed.';
+            }
+        });
+
+        window.apiClient?.refreshSession().then((ok) => {
+            if (ok) {
+                this.syncFromServer();
+            } else {
+                this.openAuthModal();
+            }
+        });
+    }
+
+    openAuthModal() {
+        document.getElementById('modal-auth')?.classList.add('active');
+    }
+
+    async syncFromServer() {
+        if (!window.apiClient?.isAuthenticated()) return;
+        try {
+            const [prog, ld] = await Promise.all([
+                window.apiClient.getProgression(),
+                window.apiClient.getLoadout()
+            ]);
+            if (prog && this.progression?.state) {
+                this.progression.state.profileName = prog.profileName || this.progression.state.profileName;
+                this.progression.state.xp = prog.xp ?? this.progression.state.xp;
+                this.progression.state.level = prog.level ?? this.progression.state.level;
+                if (prog.stats && Object.keys(prog.stats).length) {
+                    this.progression.state.stats = { ...this.progression.state.stats, ...prog.stats };
+                }
+                this.progression.updateProfileHUD?.();
+            }
+            if (ld && this.loadout) {
+                if (ld.whiteLoadout) this.loadout.whiteLoadout = ld.whiteLoadout;
+                if (ld.blackLoadout) this.loadout.blackLoadout = ld.blackLoadout;
+            }
+        } catch {
+            // Non-fatal sync error
+        }
     }
 
     applyRuntimeSettings(s) {
@@ -545,8 +624,15 @@ class MahoNoChesuApp {
         });
     }
 
-    startNewMatch(mode = 'pvp') {
+    async startNewMatch(mode = 'pvp') {
+        if (!this.learningMode && !window.apiClient?.isAuthenticated()) {
+            this.openAuthModal();
+            this.ui.setStatus('Please sign in at the Arcane Gate to start a match.', false);
+            return;
+        }
+
         this.matchId++;
+        this.serverMatchId = null;
         this.clearAIMoveTimer();
         this.isAITurnPending = false;
         if (this.ai) this.ai.cancelPendingSearch();
@@ -607,6 +693,30 @@ class MahoNoChesuApp {
             this.presentation.initClock(this.timerMode, this.clockIncrement);
             this.presentation.updateActivePlayerPanel('w');
             this.presentation.startClockForActiveTurn();
+        }
+
+        // Register server-authoritative match
+        if (!this.learningMode && window.apiClient?.isAuthenticated()) {
+            try {
+                const serverMatch = await window.apiClient.startMatch({
+                    mode: this.gameMode,
+                    playerColor: this.playerColor,
+                    aiDifficulty: this.aiDifficulty,
+                    aiPersonality: this.selectedPersonality,
+                    timerMode: this.timerMode,
+                    clockIncrement: this.clockIncrement,
+                    whiteLoadout: this.loadout.whiteLoadout,
+                    blackLoadout: this.loadout.blackLoadout
+                });
+                this.serverMatchId = serverMatch.matchId;
+            } catch (err) {
+                if (err.status === 401) {
+                    this.openAuthModal();
+                    return;
+                }
+                this.ui.setStatus('Server connection required to start match.', false);
+                return;
+            }
         }
 
         // If PvC and AI plays White, trigger AI first move
@@ -698,7 +808,9 @@ class MahoNoChesuApp {
         this.isAITurnPending = true;
         this.ui.setStatus('Arcane AI is calculating...', true);
         try {
-            const bestMove = await this.ai.getBestMove(this.engine, this.aiDifficulty, this.selectedPersonality);
+            const aiResult = await this.ai.getBestMove(this.engine, this.aiDifficulty, this.selectedPersonality, this.serverMatchId);
+            const bestMove = aiResult?.bestMove || aiResult;
+            if (bestMove) bestMove._fromServer = true;
 
             // Re-verify match state, turn, and piece color after async search
             if (
@@ -2163,9 +2275,9 @@ class MahoNoChesuApp {
         
         const toggleEvalBtn = document.getElementById('btn-toggle-eval');
         const evalScore = document.getElementById('eval-score');
-        toggleEvalBtn?.addEventListener('click', () => {
+        toggleEvalBtn?.addEventListener('click', async () => {
             if (this.ai && evalScore) {
-                const score = this.ai.evaluateBoard(this.engine);
+                const score = await this.ai.evaluateBoardAsync(this.engine);
                 const pawnScore = (score / 100).toFixed(2);
                 evalScore.textContent = (score >= 0 ? '+' : '') + pawnScore;
                 if (devConsole) devConsole.textContent = `Static Evaluation: ${pawnScore} pawns (Perspective: White)`;
